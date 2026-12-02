@@ -8,6 +8,7 @@ import shutil
 import configparser
 import yaml
 import inspect
+import logging
 import duckdb
 import warnings
 import pandas as pd
@@ -640,3 +641,84 @@ def upsert_daily_from_arrow_table(
         finally:
             db.unregister("_agg_daily")
     return updated
+
+# fcntl
+def build_daily_quarter(
+    con: duckdb.DuckDBPyConnection,
+    minute_type_root: Path,
+    year: str,
+    quarter: str,
+    force: bool = False,
+) -> int:
+    """
+    Args:
+        con: DuckDB ``SET TimeZone='UTC'``
+        minute_type_root: str
+        year: 2026
+        quarter: Q1
+        force: bool
+
+    Returns:
+        successful count
+    """
+    q_dir = Path(minute_type_root) / f"year={year}" / f"quarter={quarter}"
+    if not q_dir.exists():
+        return 0
+
+    daily_root = resolve_daily_root(Path(minute_type_root))
+    q_idx = int(str(quarter).lstrip("Qq"))
+    quarter_yms = [f"{year}{(q_idx - 1) * 3 + i + 1:02d}" for i in range(3)]
+    if not force:
+        existing = [
+            daily_partition_file(daily_root, str(year), str(quarter), ym)
+            for ym in quarter_yms
+        ]
+        existing = [p for p in existing if p.exists()]
+        if existing and min(p.stat().st_mtime for p in existing) >= q_dir.stat().st_mtime:
+            return 0
+
+    pattern = str(q_dir / "sid=*" / "date=*" / "*.parquet").replace("'", "''")
+    sql = f"""
+        SELECT
+            CAST(date AS VARCHAR) AS ym,
+            {DAILY_AGG_SELECT}
+        FROM read_parquet('{pattern}', hive_partitioning=true, hive_types={{'sid': 'VARCHAR', 'date': 'VARCHAR'}})
+        WHERE close IS NOT NULL AND close > 0
+        GROUP BY 1, 2, 3
+        ORDER BY ym, sid, day ASC
+    """
+    try:
+        q_tbl = con.execute(sql).to_arrow_table()
+    except duckdb.IOException as e:
+        if "No files found" not in str(e):
+            logging.warning("build_daily_quarter: scan failed on %s: %s", pattern, e)
+        return 0
+
+    if q_tbl.num_rows == 0:
+        return 0
+
+    con.register("_q_daily_tmp", q_tbl)
+    written = 0
+    try:
+        yms = [
+            r[0]
+            for r in con.execute("SELECT DISTINCT ym FROM _q_daily_tmp ORDER BY ym").fetchall()
+        ]
+        for ym in yms:
+            sub = con.execute(
+                """
+                SELECT sid, day, open, high, low, close, volume, amount
+                FROM _q_daily_tmp
+                WHERE ym = ?
+                ORDER BY sid, day ASC
+                """,
+                [ym],
+            ).to_arrow_table()
+            if sub.num_rows == 0:
+                continue
+            out_file = daily_partition_file(daily_root, str(year), str(quarter), str(ym))
+            _merge_and_write_daily(con, sub.cast(DAILY_ARROW_SCHEMA), out_file)
+            written += 1
+    finally:
+        con.unregister("_q_daily_tmp")
+    return written

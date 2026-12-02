@@ -21,8 +21,8 @@ from rpc_feed.core.feed import bt_feed
 
 def parse_args():
     parser = argparse.ArgumentParser(description="DAG ETL Pipeline execution for rpc_feed")
-    parser.add_argument("--datapath", "-d", required=True, help="输入数据集目录或文件路径")
-    parser.add_argument("--xml", "-x", default="xml/tick.graphml", help="GraphML 配置文件路径")
+    parser.add_argument("--datapath", "-d", required=True, help="Path to the dataset directory")
+    parser.add_argument("--xml", "-x", default="xml/tick.graphml", help="GraphML DAG")
     parser.add_argument(
         "--prefix",
         "-p",

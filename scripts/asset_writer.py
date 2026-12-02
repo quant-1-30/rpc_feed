@@ -71,16 +71,16 @@ async def run_asset_job(csv_path: str, mode: str) -> None:
 if __name__ == "__main__":
 
     """
-        PostgreSQL asset 元数据离线维护工具(用于冷启动导入或退市日期批量更新;
-        日常增量由 Plugin/spider 的 asset/adj/rgt 爬虫直接入库):
-        用法示例:
+        PostgreSQL asset 
+            Plugin/spider asset/adj/rgt:
+        demo:
             poetry run python scripts/asset_writer.py --csv ~/Downloads/assets.csv --mode insert
             poetry run python scripts/asset_writer.py --csv ~/Downloads/delist_assets.csv --mode update-delist
     """
 
     load_dotenv()
     parser = argparse.ArgumentParser(description="PostgreSQL asset table import & delist update tool")
-    parser.add_argument("--csv", required=True, help="CSV 文件路径")
+    parser.add_argument("--csv", required=True, help="CSV file path for asset data")
     parser.add_argument("--mode", choices=("insert", "update-delist"), default="insert")
     args = parser.parse_args()
     asyncio.run(run_asset_job(args.csv, args.mode))
