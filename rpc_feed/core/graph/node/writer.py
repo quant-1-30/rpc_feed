@@ -22,7 +22,7 @@ from avro.io import DatumReader, DatumWriter
 from .node import Node
 from rpc_feed.core.gateway import async_ops
 from rpc_feed.utils.wrapper import registry
-from rpc_feed.utils.io import expand_path, upsert_daily_from_arrow_table
+from rpc_feed.utils.io import SID_REGEX_BYTES, expand_path, upsert_daily_from_arrow_table
 from rpc_feed.utils.node_util import ensure_polars
 
 
@@ -273,6 +273,17 @@ class ParquetWriter(Node):
         )
 
         base_dir = expand_path(self.p.root_path)
+        if Path(base_dir).name == "benchmark" and "sid" in meta.columns:
+            bm_re = SID_REGEX_BYTES["benchmark"]
+            bad = [
+                s for s in meta["sid"].cast(pl.String).unique().to_list()
+                if not bm_re.match((s or "").encode("utf-8"))
+            ]
+            if bad:
+                raise ValueError(
+                    f"ParquetWriter: invalid benchmark sid(s) {sorted(bad)}; "
+                    f"configure TextLoader sid_map for benchmark_csv (expected {bm_re.pattern.decode()})"
+                )
         ds.write_dataset(
             data=table,
             base_dir=base_dir,

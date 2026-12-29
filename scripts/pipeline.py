@@ -40,6 +40,7 @@ if __name__ == "__main__":
     DAG ETL CLI (.01  / .csv -> Parquet / PostgreSQL):
         poetry run python scripts/pipeline.py -x xml/tick.graphml -d ~/Downloads/rsync/202609 -p .01_stock --parallel
         poetry run python scripts/pipeline.py -x xml/fund.graphml -d ~/Downloads/rsync/202609 -p .01_fund --parallel
+        poetry run python scripts/pipeline.py -x xml/tick_csv.graphml -d ~/Downloads/rsync/csv/202609 -p csv_stock --parallel
         poetry run python scripts/pipeline.py -x xml/benchmark_csv.graphml -d ~/Downloads/raw/benchmark -p csv_benchmark
     """
     load_dotenv()

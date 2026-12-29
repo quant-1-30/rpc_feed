@@ -34,7 +34,7 @@ from rpc_feed.core.datasets.provider import (
 )
 from rpc_feed.core.gateway.duckdb.operator import DuckDBManager, get_duckdb_manager
 import rpc_feed.core.gateway.duckdb.operator as duck_op
-from rpc_feed.utils.io import upsert_daily_from_arrow_table
+from rpc_feed.utils.io import BENCHMARK_SID_MAP, upsert_daily_from_arrow_table
 from scripts.build_daily import build_all
 from scripts.sync import compact_and_merge
 from rpc_feed.core.graph.node.loader import StructUnpacker, TextLoader
@@ -319,3 +319,37 @@ def test_cython_so_freshness_and_audit_guards(monkeypatch):
     meta = preprocess_req({"start_date": 1704038400, "end_date": 20240101, "sid": [b"000001"]})
     assert meta["start_str"].endswith("+08:00")
     assert meta["end_str"].endswith("+08:00")
+
+
+def test_benchmark_sid_map_and_writer_validation(tmp_path):
+    """TextLoader.sid_map normalizes benchmark CSV codes and ParquetWriter blocks unmapped sids."""
+    csv_path = tmp_path / "bench.csv"
+    csv_path.write_text(
+        "日期,代码,开盘价,最高价,最低价,收盘价,成交量,成交金额\n"
+        "2026-01-05 09:31:00,SH.000001,3986.97,3990.29,3986.8899,3986.8899,100,1000\n"
+        "2026-01-05 09:32:00,SH.000688,1360.9,1366.75,1360.9,1366.13,100,1000\n"
+        "2026-01-05 09:33:00,SZ.399001,13633.6,13650.9,13633.6,13650.9,100,1000\n"
+        "2026-01-05 09:34:00,SZ.399006,3229.9,3234.1,3229.9,3234.1,100,1000\n"
+        "2026-01-05 09:35:00,1A0001,3987.0,3988.0,3986.0,3987.5,100,1000\n"
+        "2026-01-05 09:36:00,2A01,13650.0,13651.0,13649.0,13650.5,100,1000\n",
+        encoding="utf-8",
+    )
+    loader = TextLoader(
+        rename={"日期": "datetime", "代码": "sid", "开盘价": "open", "最高价": "high", "最低价": "low", "收盘价": "close", "成交量": "volume", "成交金额": "amount"},
+        sid_map=BENCHMARK_SID_MAP,
+    )
+    df = loader.next(str(csv_path))
+    assert df["sid"].to_list() == ["1A0001", "1B0688", "2A01", "399006", "1A0001", "2A01"]
+
+    # ParquetWriter refuses unmapped standard codes under .../benchmark
+    bm_dir = tmp_path / "benchmark"
+    pw = ParquetWriter(root_path=str(bm_dir), sync_daily=False)
+    bad_df = pl.DataFrame({
+        "datetime": pl.Series(["2026-01-05 09:31:00"]).str.to_datetime(),
+        "sid": ["000688"],
+        "tick": [1767576660],
+        "open": [100], "high": [100], "low": [100], "close": [100],
+        "volume": [100], "amount": [1000],
+    })
+    with pytest.raises(ValueError, match="invalid benchmark sid"):
+        pw._write_parquet(bad_df)

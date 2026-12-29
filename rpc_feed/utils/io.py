@@ -489,6 +489,14 @@ SID_REGEX_BYTES = {
     "fund": re.compile(rb"^(51|15|16)\d{4}$"),
 }
 
+# TDX/ benchmark 
+BENCHMARK_SID_MAP = {
+    "000001": "1A0001",
+    "000688": "1B0688",
+    "399001": "2A01",
+    "399006": "399006",
+}
+
 DAILY_ARROW_SCHEMA = pa.schema([
     pa.field("sid", pa.string()),
     pa.field("day", pa.int32()),

@@ -91,6 +91,7 @@ class TextLoader(Node):
         ("alias", ""),
         ("subset", []),
         ("rename", {}),
+        ("sid_map", {}),
         ("columns", []),
     )
 
@@ -118,6 +119,21 @@ class TextLoader(Node):
                 rename_map = {k: v for k, v in self.p.rename.items() if k in frame.columns}
                 if rename_map:
                     frame = frame.rename(rename_map)
+            if self.p.sid_map and "sid" in frame.columns:
+                raw_sid = (
+                    pl.col("sid")
+                    .cast(pl.String)
+                    .str.strip_chars()
+                    .str.replace_all(r"^[a-zA-Z]+\.|\.[a-zA-Z]+$", "")
+                )
+                norm_sid = (
+                    pl.when(raw_sid.str.contains(r"^\d+$"))
+                    .then(raw_sid.str.zfill(6))
+                    .otherwise(raw_sid)
+                )
+                frame = frame.with_columns(
+                    norm_sid.replace_strict(self.p.sid_map, default=norm_sid).alias("sid")
+                )
             if not frame.is_empty():
                 subset = list(self.p.subset) if self.p.subset else None
                 frame = frame.unique(subset=subset, keep="first", maintain_order=True)
